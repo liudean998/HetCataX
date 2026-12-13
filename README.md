@@ -105,7 +105,7 @@ The `.idea/` directory contains editor metadata, including `.gitignore`, `HetCat
 
 ### 1. Retrieving catalyst records from HetCataX
 
-`get_hetcatax_data.py` get_hetcatax_data.py is an example script demonstrating how to retrieve catalyst data from the HetCataX platform using HTTP requests. For detailed API usage and query options, refer to the [RelaxSearchAPI](./RelaxSearchAPI.md) and [ReactSearchAPI](./ReactSearchAPI.md) documentation.
+`get_hetcatax_data.py` get_hetcatax_data.py is an example script demonstrating how to retrieve catalyst data from the HetCataX platform using HTTP requests. For detailed API usage and query options, refer to the [api_search](./api-search.md) documentation.
 
 ```bash
 python get_hetcatax_data.py

@@ -1,1479 +1,268 @@
-# 数据库检索 API 使用说明
+# 数据库检索 API
 
-## 1. API 使用指南
+## 快速开始
 
-本文档介绍数据库的数据检索 API，涵盖 System（体系）、Molecule（分子）、Catalyst（催化剂）以及 Reaction（反应）模块。用户可通过 HTTP 请求提交元素组成、结构信息、对称性及计算参数等筛选条件，获取符合条件的数据。
+1. 访问 [hetcatax.com](https://hetcatax.com)，在网站的「教程」中复制个人 API 密钥。
+2. 将密钥粘贴到请求头 `Authorization` 的值处。下方 Python 示例中的对应位置是 `粘贴你的 API 密钥`。
+3. 选择要查询的模块，填入完整 API 地址和对应的 JSON 请求参数，发送 `POST` 请求。
 
-调用 API 时，请在请求头 `Authorization` 中填写个人 Token，并根据所选接口构造 JSON 格式的请求体。以下以 Python 的 `requests` 库为例，演示如何查询数据并获取响应中的 `data` 字段。
+| 查询模块 | 接口路径 |
+| --- | --- |
+| 体系（System）、分子（Molecule）、催化剂（Catalyst） | `/api/self_g/r_relax/` |
+| 反应（Reaction） | `/api/self_g/r_react/` |
+| 活性中心结构相似性 | `/api/self_g/r_relax_sim/` |
 
-### 1.1 使用示例（Python）
+填写完整 URL 时，将教程提供的 API 服务地址与上表的接口路径拼接。详细参数见文末的[体系、分子与催化剂请求参数](#体系分子与催化剂请求参数)、[反应请求参数](#反应请求参数)和[活性中心相似性请求参数](#活性中心相似性请求参数)，响应结构见[返回字段](#返回字段)。
 
-如未安装 `requests`，可执行：
+### Python 调用示例
 
-```bash
-pip install requests
-```
+先运行 `pip install requests`，再将下方任一接口的 JSON 请求示例保存为 `request.json`，按需修改筛选条件。
 
 ```python
+import json
 import requests
 
-base_url = "https://your-api-host"  # 替换为实际 API 服务地址
+api_url = "填入完整 API 地址"
+headers = {"Authorization": "粘贴你的 API 密钥"}
 
+with open("request.json", encoding="utf-8") as file:
+    payload = json.load(file)
 
-def get_data_id():
-    headers = {'Authorization': "token str"}
-
-    payload = {
-        'base': {
-            'model': 0,
-            'element': ['Cu'],
-            'formula': {}
-        },
-        "abstract": {
-            "num_of_atoms": [20, 40],
-            "source": ""
-        },
-        "model_type": "catalyst"
-    }
-
-    response = requests.post(
-        f'{base_url}/self_g/r_relax_details_auto/',
-        json=payload,
-        headers=headers
-    )
-    data = response.json()['data']
-    return data
+response = requests.post(api_url, headers=headers, json=payload, timeout=30)
+response.raise_for_status()
+data = response.json()["data"]
 ```
 
-上述示例以包含 Cu 元素、原子数为 20–40 的 Catalyst 数据作为查询条件。
+## 体系、分子与催化剂检索
 
-- `base_url`：API 服务的基础地址，请替换为实际地址。
-- `Authorization`：个人 Token，请将 `token str` 替换为实际 Token，并妥善保管。
-- `payload`：JSON 请求参数，根据不同接口及检索需求设置。
-- `data`：接口响应 JSON 中的业务数据。
+`POST /api/self_g/r_relax/`
 
-实际调用时，建议先检查 HTTP 状态码（例如使用 `response.raise_for_status()`），再读取响应内容。
+完整字段、类型和取值见文末的[体系、分子与催化剂请求参数](#体系分子与催化剂请求参数)。
 
-> 示例中的 `/self_g/r_relax_details_auto/` 为使用示例提供的路径，并非下文原始接口文档中的 `/self_g/r_relax/`。该示例路径的完整参数约束及返回结构未在两份原始文档中提供，请以实际接口实现为准；调用下文接口时，应使用相应路径及请求参数。
+| 参数 | 用途 |
+| --- | --- |
+| `model_type` | 模块类型，可填 `system`、`molecule` 或 `catalyst` |
+| `base` | 按元素、化学式或 ID 查询。按元素查询时，`model: 1` 对应 Only，`model: 0` 对应 At Least。化学式用元素计数对象，如 `{"C": 2, "H": 4}` |
+| `graph` | 结构图筛选，包含节点、节点属性及边 |
+| `abstract` | 原子数范围、数据来源和弛豫类型 |
+| `symmetry`、`topo` | 晶体对称性和拓扑 ID |
+| `params` | 计算参数，如 `encut`、`ismear` |
+| `page`、`size` | 页码和每页条数，`size` 默认为 15 |
 
-具体 API 路径、请求参数的设置方式以及返回数据结构，请查看下文对应接口的详细说明。
+### 请求示例
 
-### 1.2 接口概览
-
-| 模块 | 请求方式 | API 路径 | 说明 |
-|---|---|---|---|
-| System / Molecule / Catalyst | POST | `/self_g/r_relax/` | 体系、分子和催化剂数据检索 |
-| Reaction | POST | `/self_g/r_react/` | 反应数据检索 |
-
-## 2. System / Molecule / Catalyst 检索接口
-
-### 2.1 POST index 查询接口
-
-POST /self_g/r_relax/
-
-> Body 请求参数
+查询含 C 且原子数为 100 的体系。
 
 ```json
 {
-    "base": {
-        "model": 0,
-        "element": [
-            "C"
-        ],
-        "formula": {},
-        "id": -1000
-    },
-    "graph": {
-        "atom_list": [],
-        "atom_tag": [],
-        "bond_list": []
-    },
-    "abstract": {
-        "num_of_atoms": [
-            100,
-            100
-        ],
-        "source": "",
-        "relax_type": 0
-    },
-    "symmetry": {
-        "spa_gro": -1000,
-        "cry_sys": "",
-        "miller_index": []
-    },
-    "topo": {
-        "mol_mid": -1000,
-        "cata_mid": -1000,
-        "as_mid": -1000
-    },
-    "params": {
-        "prec": "",
-        "encut": -1000,
-        "nelect": -1000,
-        "ismear": -1000,
-        "sigma": -1000,
-        "ispin": -1000,
-        "nupdown": -1000,
-        "lhfcalc": "",
-        "hfscreen": -1000,
-        "algo": "",
-        "gga": "",
-        "ldipol": "",
-        "idipol": -1000,
-        "efield": -1000,
-        "ibrion": -1000,
-        "isif": -1000,
-        "isym": -1000,
-        "ldau": "",
-        "idvw": -1000,
-        "lsol": "",
-        "lreal": ""
-    },
-    "size": 10,
-    "model_type": "system"
+  "base": {"model":0,"element":["C"],"formula":{},"id":-1000},
+  "graph": {"atom_list":[],"atom_tag":[],"bond_list":[]},
+  "abstract": {"num_of_atoms":[100,100],"source":"","relax_type":0},
+  "symmetry": {"spa_gro":-1000,"cry_sys":"","miller_index":[]},
+  "topo": {"mol_mid":-1000,"cata_mid":-1000,"as_mid":-1000},
+  "params": {"prec":"","encut":-1000,"nelect":-1000,"ismear":-1000,"sigma":-1000,"ispin":-1000,"nupdown":-1000,"lhfcalc":"","hfscreen":-1000,"algo":"","gga":"","ldipol":"","idipol":-1000,"efield":-1000,"ibrion":-1000,"isif":-1000,"isym":-1000,"ldau":"","idvw":-1000,"lsol":"","lreal":""},
+  "size": 10,
+  "model_type": "system"
 }
 ```
 
-#### 2.2 请求参数
+## 反应检索
 
-|名称|位置|类型|必选|说明|
-|---|---|---|---|---|
-|Authorization|header|string| 否 |none|
-|body|body|object| 否 |none|
-|» base|body|object| 是 |元素查询，对应index的输入框|
-|»» model|body|integer| 是 |输入框左侧下拉框选择为only时，此值为1；其余选择均为0（默认为0）|
-|»» element|body|[string]| 是 |输入框左侧下拉框内选项为Only、At Least时，输入框内的元素信息列表，例如输入框“C-H”，此字段内容["C","H"]|
-|»» formula|body|object| 是 |输入框左侧下拉框内选项为Formula时，输入框内的信息：例如输入框为C2H4，此值应该为{"C":2,"H":4}；此时element和id值应该为空|
-|»» id|body|integer| 是 |输入框左侧下拉框内选项为ID时，传输此值，element、formula为空|
-|» graph|body|object| 是 |图结构查询，对应画板组件|
-|»» atom_list|body|[string]| 是 |节点列表|
-|»» atom_tag|body|[integer]| 是 |节点属性列表|
-|»» bond_list|body|[integer]| 是 |边列表|
-|» abstract|body|object| 是 |Filters组件中的Abstract部分；Filters组件的对应关系详见钉钉复用组件文档|
-|»» num_of_atoms|body|[integer]| 是 |最小值最大值列表：[0,100]|
-|»» source|body|string| 是 |none|
-|»» relax_type|body|integer| 是 |Relax Type ,取值“slab”/"bulk"|
-|» symmetry|body|object| 是 |Filters组件的Symmetry部分|
-|»» spa_gro|body|integer| 否 |Space Group|
-|»» cry_sys|body|string| 否 |Crystal System|
-|»» miller_index|body|string| 否 |Miller Index|
-|» topo|body|object| 是 |Filters组件的Topological Structure部分|
-|»» mol_mid|body|integer| 是 |Molecule Topological ID|
-|»» cata_mid|body|integer| 是 |Catslyst Topological ID|
-|»» as_mid|body|integer| 是 |Active Sites Topological ID|
-|» params|body|object| 是 |Filters组件的Params部分，对应前端页面大写|
-|»» prec|body|string| 否 |none|
-|»» encut|body|integer| 否 |none|
-|»» nelect|body|integer| 否 |none|
-|»» ismear|body|integer| 否 |none|
-|»» sigma|body|number| 否 |none|
-|»» nupdown|body|number| 否 |none|
-|»» lhfcalc|body|string| 否 |none|
-|»» hfscreen|body|number| 否 |none|
-|»» algo|body|string| 否 |none|
-|»» gga|body|string| 否 |none|
-|»» ldipol|body|string| 否 |none|
-|»» idipol|body|integer| 否 |none|
-|»» efield|body|number| 否 |none|
-|»» ldau|body|string| 否 |none|
-|»» ivdw|body|integer| 否 |none|
-|»» lsol|body|string| 否 |none|
-|»» lreal|body|string| 否 |none|
-|» size|body|integer| 是 |默认15；index页面中表格的显示条数|
-|» page|body|integer| 是 |页码|
-|» model_type|body|string| 是 |对应三个相似的模块，取值分别为system、molecule、catslyst|
+`POST /api/self_g/r_react/`
 
-##### 详细说明
+完整字段、类型和取值见文末的[反应请求参数](#反应请求参数)。
 
-**»» element**: 输入框左侧下拉框内选项为Only、At Least时，输入框内的元素信息列表，例如输入框“C-H”，此字段内容["C","H"]
-此时formula和id值应该为空
+| 参数 | 用途 |
+| --- | --- |
+| `is`、`ts`、`fs` | 初态、过渡态和终态筛选，使用相同的对象数组结构 |
+| `cata` | 按催化剂元素或拓扑 ID 筛选 |
+| `abstract` | 反应物与产物数量、能垒及反应焓范围，范围按最小值、最大值填写 |
+| `symmetry`、`params` | 晶体对称性和计算参数 |
+| `page`、`size` | 页码和每页条数，`size` 默认为 15 |
 
-> 返回示例
+状态筛选可选用 `element`、`formula`、`stru` 或 `topo`。按元素筛选时，`model` 可填 `at_least` 或 `only`。按结构筛选时，`stru` 包含 `atom_list` 和 `bond_list`。
 
-> 200 Response
+### 请求示例
+
+查询初态含 C、催化剂含 Cu 的反应，并设置能垒和反应焓范围。
 
 ```json
 {
-    "code": 200,
-    "data": {
-        "infos": [
-            {
-                "model_id": 34916,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "CH<sub>2</sub>OV<sub>48</sub>Cu<sub>16</sub>Ta<sub>32</sub>",
-                "id": 30375,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 34916,
-                "cata_mid": [
-                    34915
-                ],
-                "mol_mid": [
-                    34914
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    2,
-                    2,
-                    1
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 34927,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "C<sub>2</sub>H<sub>2</sub>As<sub>48</sub>Si<sub>48</sub>",
-                "id": 30382,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 34927,
-                "cata_mid": [
-                    34926
-                ],
-                "mol_mid": [
-                    34675
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    1,
-                    2,
-                    0
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 35039,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "CH<sub>3</sub>Al<sub>64</sub>Sc<sub>32</sub>",
-                "id": 30448,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 35039,
-                "cata_mid": [
-                    35038
-                ],
-                "mol_mid": [
-                    34700
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    2,
-                    1,
-                    1
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 35670,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "CH<sub>2</sub>OS<sub>64</sub>Fe<sub>16</sub>Ni<sub>16</sub>",
-                "id": 30820,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 35670,
-                "cata_mid": [
-                    35669
-                ],
-                "mol_mid": [
-                    34914
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    1,
-                    0,
-                    0
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 35785,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "C<sub>2</sub>HOMn<sub>72</sub>Si<sub>24</sub>",
-                "id": 30889,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 35785,
-                "cata_mid": [
-                    35784
-                ],
-                "mol_mid": [
-                    34731
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    2,
-                    2,
-                    1
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 35891,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "C<sub>2</sub>HOPt<sub>60</sub>Ti<sub>36</sub>",
-                "id": 30954,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 35891,
-                "cata_mid": [
-                    35890
-                ],
-                "mol_mid": [
-                    34731
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    1,
-                    2,
-                    1
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 36277,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "CH<sub>2</sub>OCo<sub>24</sub>Mn<sub>24</sub>Si<sub>48</sub>",
-                "id": 31186,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 36277,
-                "cata_mid": [
-                    36276
-                ],
-                "mol_mid": [
-                    34785
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    2,
-                    1,
-                    0
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 36534,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "C<sub>2</sub>HOGa<sub>18</sub>Sb<sub>18</sub>Ti<sub>60</sub>",
-                "id": 31340,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 36534,
-                "cata_mid": [
-                    36533
-                ],
-                "mol_mid": [
-                    35259
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    2,
-                    1,
-                    0
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 37334,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "CH<sub>2</sub>OY<sub>24</sub>In<sub>48</sub>Ni<sub>24</sub>",
-                "id": 31825,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 37334,
-                "cata_mid": [
-                    37333
-                ],
-                "mol_mid": [
-                    34785
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    1,
-                    2,
-                    0
-                ],
-                "model_type": "System"
-            },
-            {
-                "model_id": 38103,
-                "num_of_atoms": 100,
-                "source": "OC20",
-                "formula": "C<sub>2</sub>HOY<sub>36</sub>In<sub>60</sub>",
-                "id": 32282,
-                "prec": null,
-                "encut": 350,
-                "nelect": null,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "nupdown": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "efield": null,
-                "ibrion": 2,
-                "isif": 0,
-                "isym": 0,
-                "ldau": null,
-                "ivdw": null,
-                "lsol": null,
-                "lreal": "A",
-                "as_mid": 38103,
-                "cata_mid": [
-                    38102
-                ],
-                "mol_mid": [
-                    35259
-                ],
-                "spa_gro": 1,
-                "cry_sys": null,
-                "miller": [
-                    1,
-                    0,
-                    2
-                ],
-                "model_type": "System"
-            }
-        ],
-        "ids": [
-            30375,
-            30382,
-            30448,
-            30820,
-            30889,
-            30954,
-            31186,
-            31340,
-            31825,
-            32282,
-            32567,
-            32654,
-            32755,
-            32943,
-            32983,
-            33130,
-            33365,
-            33504,
-            33543,
-            33751,
-            33823,
-            34373,
-            34424,
-            34540,
-            34541,
-            34575,
-            34611,
-            34655,
-            34722,
-            34759,
-            35144,
-            35153,
-            35233,
-            35381,
-            35388,
-            35497,
-            35541,
-            35603,
-            35763,
-            35788,
-            35893,
-            36014,
-            36070,
-            36739,
-            36856,
-            37020,
-            37034,
-            37440,
-            37596,
-            37626,
-            37650,
-            37774,
-            37894,
-            37906,
-            37992,
-            38048,
-            38133,
-            38235,
-            38356,
-            38400,
-            38569,
-            39022,
-            39081,
-            39481,
-            39625,
-            39867,
-            40268,
-            40306,
-            40308,
-            40449,
-            40523,
-            40823,
-            40914,
-            41126,
-            41170,
-            41207,
-            41247,
-            41298,
-            41313,
-            41406,
-            41923,
-            41957,
-            42195,
-            42453,
-            42526,
-            42582,
-            42757,
-            42828,
-            42886,
-            42941,
-            43078,
-            43186,
-            43262,
-            43300,
-            43475,
-            43481,
-            43507,
-            43629,
-            43786,
-            44053,
-            44240,
-            44309,
-            44375,
-            44570,
-            44947,
-            44979,
-            45022,
-            45046,
-            45234,
-            45254,
-            45445,
-            45502,
-            45510,
-            45542,
-            45564,
-            45835,
-            45905,
-            46109,
-            46123,
-            46252,
-            46310,
-            46376,
-            46381,
-            46416,
-            46843,
-            46910,
-            46963,
-            47279,
-            47355,
-            47446,
-            47913,
-            47938,
-            48244,
-            48411,
-            48656,
-            48662,
-            48872,
-            49157,
-            49366,
-            49501,
-            49532,
-            49546,
-            49607,
-            49654,
-            49659,
-            49821,
-            49824,
-            49972,
-            50015,
-            50072,
-            50352,
-            50354,
-            50519,
-            50561,
-            50625,
-            51024,
-            51128,
-            51472,
-            51673,
-            51674,
-            51795,
-            51968,
-            52152,
-            52232,
-            52393,
-            52427,
-            52875,
-            52929,
-            53207,
-            53385,
-            53443,
-            53457,
-            53478,
-            53594,
-            53712,
-            53791,
-            53872,
-            53992,
-            54040,
-            54073,
-            54116,
-            54152,
-            54253,
-            54257,
-            54284,
-            54314,
-            54315,
-            54321,
-            54322,
-            54507,
-            54562,
-            54595,
-            54598,
-            54630,
-            54633,
-            54743,
-            54789,
-            54818,
-            54894,
-            54982,
-            55399,
-            55798,
-            56151,
-            56346,
-            56354,
-            56380,
-            56517,
-            56742,
-            56907,
-            57033,
-            57112,
-            57131,
-            57211,
-            57342,
-            57428,
-            57586,
-            57638,
-            57663,
-            57787,
-            57816,
-            58219,
-            58279,
-            58498,
-            58502,
-            58528,
-            58749,
-            59089,
-            59133
-        ]
-    }
+  "is": [{"element":["C"],"model":"at_least","stru":{},"topo":-1000}],
+  "ts": [],
+  "fs": [],
+  "cata": {"element":["Cu"],"model":"at_least","topo":{}},
+  "abstract": {"reactant_num":[0,5],"product_num":[],"barrier":[0,8],"enthalpy":[-10,10]},
+  "symmetry": {"cry_sys":"","spa_gro":-1000,"miller_index":[]},
+  "params": {"prec":"","encut":350,"nelect":-1000,"ismear":-1000,"sigma":-1000,"ispin":-1000,"nupdown":-1000,"lhfcalc":"","hfscreen":-1000,"algo":"","gga":"","ldipol":-1000,"efield":-1000,"ibrion":-1000,"isif":-1000,"isym":-1000,"ldau":"","idvw":-1000,"lsol":"","lreal":""}
 }
 ```
 
-> 401 Response
+## 活性中心结构相似性检索
 
-```json
-{}
+`POST /api/self_g/r_relax_sim/`
+
+提交待比较的活性中心结构，获取数据库中的相似记录及其相似度。请求体包含晶胞、原子坐标和原子序数。完整字段见文末的[活性中心相似性请求参数](#活性中心相似性请求参数)。
+
+### 从 ASE Atoms 生成请求参数
+
+使用独立脚本 [active_center.py]([api-search(1).md](..%2F..%2Fxwechat_files%2Fwxid_ypofhjs5zzzj52_6e8e%2Fmsg%2Ffile%2F2026-12%2Fapi-search%281%29.md)./active_center.py) 预处理包含催化剂和吸附质的 ASE `Atoms` 对象。将吸附质原子的标签设为 `2`，并为周期结构保留正确的晶胞和周期边界设置。脚本按最小镜像距离选取距吸附质 3.5 Å 内的催化剂原子，再加入其一阶成键邻居和吸附质，生成相似性检索所需的结构。
+
+安装依赖：`pip install ase numpy scipy scikit-learn networkx`。将脚本放在调用代码所在目录。
+
+```python
+import json
+
+from active_center import build_similarity_payload
+
+# atoms 是已标注吸附质的 ASE Atoms 对象
+payload = build_similarity_payload(atoms, number=100)
+with open("request.json", "w", encoding="utf-8") as file:
+    json.dump(payload, file)
 ```
 
-#### 2.3 返回结果
+生成的 `request.json` 可直接用于上方的 Python 调用示例。也可以调用 `extract_active_center(atoms)` 单独获取提取出的 ASE `Atoms` 结构。
 
-|状态码|状态码含义|说明|数据模型|
-|---|---|---|---|
-|200|[OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)|none|Inline|
-|401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|none|Inline|
+### 请求示例
 
-#### 2.4 返回数据结构
-
-状态码 **200**
-
-|名称|类型|必选|约束|中文名|说明|
-|---|---|---|---|---|---|
-|» code|integer|true|none|状态码|200成功，其余均异常|
-|» data|object|true|none||none|
-|»» infos|[object]|true|none||表格第一页内容|
-|»»» id|integer|true|none||每条数据ID值，为必须显示字段|
-|»»» num_of_atoms|integer|true|none||Atoms Number （Abstract部分）|
-|»»» formula|string|true|none||Formula （Abstract部分）|
-|»»» model_type|string|true|none||Model Type（Abstract部分）|
-|»»» source|string|true|none||Source（Abstract部分）|
-|»»» cry_sys|null|true|none||Crystal System（Symmetry部分）|
-|»»» spa_gro|integer|true|none||Space Group（Symmetry部分）|
-|»»» miller|string|true|none||Miler Index（Symmetry部分）|
-|»»» as_mid|string¦null|true|none||Active Sites Topological ID (Topological Structure部分)|
-|»»» mol_mid|string¦null|true|none||Molecule Topological ID (Topological Structure部分)|
-|»»» cata_mid|string¦null|true|none||Catalyst Topological ID (Topological Structure部分)|
-|»»» fr_energy|number¦null|true|none||Electronic Energy (Thermodynamics部分）|
-|»»» zero_energy|number¦null|true|none||Total Energy (Thermodynamics部分）|
-|»»» wo_entrp|number¦null|true|none||Without Entrop (Thermodynamics部分）|
-|»»» prec|string¦null|true|none||（Params部分，对应大写）|
-|»»» encut|integer¦null|true|none||（Params部分，对应大写）|
-|»»» nelect|integer¦null|true|none||（Params部分，对应大写）|
-|»»» ismear|integer¦null|true|none||（Params部分，对应大写）|
-|»»» sigma|integer¦null|true|none||（Params部分，对应大写）|
-|»»» ispin|number¦null|true|none||（Params部分，对应大写）|
-|»»» nupdown|number¦null|true|none||（Params部分，对应大写）|
-|»»» lhfcalc|string¦null|true|none||（Params部分，对应大写）|
-|»»» hfscreen|number¦null|true|none||（Params部分，对应大写）|
-|»»» algo|string¦null|true|none||（Params部分，对应大写）|
-|»»» gga|string¦null|true|none||（Params部分，对应大写）|
-|»»» ldipol|string¦null|true|none||（Params部分，对应大写）|
-|»»» idipol|integer¦null|true|none||none|
-|»»» efield|number¦null|true|none||（Params部分，对应大写）|
-|»»» ibrion|integer¦null|true|none||（Params部分，对应大写）|
-|»»» isif|integer¦null|true|none||（Params部分，对应大写）|
-|»»» isym|integer¦null|true|none||（Params部分，对应大写）|
-|»»» ldau|string¦null|true|none||（Params部分，对应大写）|
-|»»» ivdw|integer¦null|true|none||（Params部分，对应大写）|
-|»»» lsol|string¦null|true|none||（Params部分，对应大写）|
-|»»» lreal|string¦null|true|none||（Params部分，对应大写）|
-|»» count|integer|true|none||满足条件的数据总数|
-
-## 3. Reaction 检索接口
-
-### 3.1 POST index 查询接口
-> 请求路径：/api/self_g/r_react/\
-> 请求方式：POST\
-
-#### 3.2 请求参数
-
-|名称|位置|类型|必选|说明|
-|---|---|---|---|---|
-|Authorization|header|string| 否 |none|
-|body|body|object| 否 |none|
-|» is|body|[object]| 是 |反应检索框，IS部分|
-|»» element|body|[string]| 是 |1.元素列表，例['C','H'],类似System模块index的输入框，只能输入元素周期表中的元素，|
-|»» model|body|string| 是 |左侧下拉框选项，选项：‘at_least’,'only'，只在element非空时使用；|
-|»» formula|body|object| 是 |左侧下拉框为Formula时，此字段对应输入框内容，例如输入框为C2H4，此值应为{'C':2,'H':4}|
-|»» stru|body|object| 是 |左侧下拉框为Stru时，此字段对应前端选择的画板组件内容，与element、formula和topo互斥|
-|»»» atom_list|body|[string]| 否 |none|
-|»»» bond_list|body|[array]| 否 |none|
-|»» topo|body|integer| 是 |左侧下拉框为Topological ID时，此字段对应输入框内数字，与stru、formula和element互斥|
-|» ts|body|[object]| 是 |反应检索框，TS部分,同IS|
-|»» element|body|[string]| 是 |none|
-|»» model|body|string| 是 |none|
-|»» formula|body|object| 是 |none|
-|»» stru|body|object| 是 |none|
-|»»» atom_list|body|[string]| 否 |none|
-|»»» bond_list|body|[array]| 否 |none|
-|»» topo|body|integer| 是 |none|
-|» fs|body|[object]| 是 |反应检索框，FS部分,同IS|
-|»» element|body|[string]| 是 |none|
-|»» model|body|string| 是 |none|
-|»» formula|body|object| 是 |none|
-|»» stru|body|object| 是 |none|
-|»»» atom_list|body|[string]| 否 |none|
-|»»» bond_list|body|[array]| 否 |none|
-|»» topo|body|integer| 是 |none|
-|» cata|body|object| 是 |反应检索框，Cata部分|
-|»» element|body|[string]| 是 |同上|
-|»» model|body|string| 是 |同上|
-|»» topo|body|integer| 是 |同上|
-|» abstract|body|object| 是 |Filters组件，Abstract部分|
-|»» reactant_num|body|[integer]| 是 |Number of Reactants|
-|»» product_num|body|[integer]| 是 |Number of Products|
-|»» barrier|body|[number]| 是 |Barrier Energy,长度为2的列表，分别对应最小值和最大值，默认[-100,100]|
-|»» enthalpy|body|[number]| 是 |Enthalpy，长度为2的列表，分别对应最小值和最大值，默认[-100,100]|
-|» symmetry|body|object| 是 |Filters组件，Symmetry部分；同System模块|
-|»» cry_sys|body|string| 是 |none|
-|»» spa_gro|body|integer| 是 |none|
-|»» miller_index|body|[string]| 是 |none|
-|» params|body|object| 是 |Filters组件，Params部分；同System模块，数字空值为-1000|
-|»» prec|body|string| 是 |none|
-|»» encut|body|integer| 是 |none|
-|»» ismear|body|integer| 是 |none|
-|»» sigma|body|integer| 是 |none|
-|»» ispin|body|integer| 是 |none|
-|»» lhfcalc|body|string| 是 |none|
-|»» hfscreen|body|number| 是 |none|
-|»» algo|body|string| 是 |none|
-|»» gga|body|string| 是 |none|
-|»» ldipol|body|integer| 是 |none|
-|»» idipol|body|string| 是 |none|
-|»» efield|body|number| 是 |none|
-|»» ldau|body|string| 是 |none|
-|»» idvw|body|integer| 是 |none|
-|» size|body|integer| 是 |表格显示条数，默认15|
-|» page|body|integer| 是 |none|
-
-##### 详细说明
-
-**»» element**: 1.元素列表，例['C','H'],类似System模块index的输入框，只能输入元素周期表中的元素，
- 2. 左侧下拉框为At Least时，显示“C-C”,Only时显示“C,C”
- 3.与formula、stru和topo互斥，即其余选项有内容时，此项为空；
-
-**»» formula**: 左侧下拉框为Formula时，此字段对应输入框内容，例如输入框为C2H4，此值应为{'C':2,'H':4}
-与element、stru和topo互斥
-
-> 请求示例
-```json
-{
-    "is": [
-        {
-            "element": [
-                "C"
-            ],
-            "model": "at_least",
-            "stru": {
-            },
-            "topo": -1000
-        }
-    ],
-    "ts": [],
-    "fs": [],
-    "cata": {
-        "element": [
-            "Cu"
-        ],
-        "model": "at_least",
-        "topo": {}
-    },
-    "abstract": {
-        "reactant_num": [
-            0,5
-        ],
-        "product_num": [
-        ],
-        "barrier": [
-            0, 8
-        ],
-        "enthalpy": [
-            -10,
-            10
-        ]
-    },
-    "symmetry": {
-        "cry_sys": "",
-        "spa_gro": -1000,
-        "miller_index":[]
-    },
-    "params": {
-        "prec": "",
-        "encut": 350,
-        "nelect": -1000,
-        "ismear": -1000,
-        "sigma": -1000,
-        "ispin": -1000,
-        "nupdown": -1000,
-        "lhfcalc": "",
-        "hfscreen": -1000,
-        "algo": "",
-        "gga": "",
-        "ldipol": -1000,
-        "efield": -1000,
-        "ibrion": -1000,
-        "isif": -1000,
-        "isym": -1000,
-        "ldau": "",
-        "idvw": -1000,
-        "lsol": "",
-        "lreal": ""
-    }
-}
-```
-> 200 Response
+下例仅展示 JSON 结构。实际检索时，请用待查询结构的完整数据替换晶胞、坐标和原子序数。
 
 ```json
 {
-    "code": 200,
-    "data": {
-        "ids": [
-            2192,
-            2945,
-            3332,
-            3411,
-            3810,
-            3846,
-            4137,
-            4245,
-            4345,
-            4972,
-            5769,
-            6544,
-            9119,
-            10568
-        ],
-        "infos": [
-            {
-                "id": 2192,
-                "reaction": "C<sub>2</sub> -> C<sub>2</sub>",
-                "catalyst": "H<sub>112</sub>K<sub>48</sub>Cu<sub>32</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 2945,
-                "reaction": "C<sub>2</sub>H<sub>3</sub> -> C<sub>2</sub>H<sub>3</sub>",
-                "catalyst": "Rh<sub>32</sub>Zr<sub>96</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 3332,
-                "reaction": "C<sub>2</sub>H<sub>4</sub>O<sub>2</sub -> C<sub>2</sub>H<sub>4</sub>O<sub>2</sub",
-                "catalyst": "Cu<sub>16</sub>Ti<sub>16</sub>Zr<sub>16</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 3411,
-                "reaction": "C<sub>2</sub>H<sub>5</sub> -> HO + C<sub>2</sub>H<sub>4</sub",
-                "catalyst": "C<sub>2</sub>H<sub>5</sub>Co<sub>16</sub>Te<sub>32</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 3810,
-                "reaction": "C<sub>2</sub>H<sub>5</sub> -> C<sub>2</sub>H<sub>5</sub>",
-                "catalyst": "C<sub>2</sub>H<sub>5</sub>Co<sub>16</sub>Te<sub>32</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 3846,
-                "reaction": "C -> C",
-                "catalyst": "C<sub>16</sub>Al<sub>32</sub>Mo<sub>48</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 4137,
-                "reaction": " -> ",
-                "catalyst": "CH<sub>3</sub>OAl<sub>16</sub>Ga<sub>16</sub>Ir<sub>32</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 4245,
-                "reaction": "C<sub>2</sub>H<sub>3</sub>O<sub>2</sub -> H + C<sub>2</sub>H<sub>2</sub>O<sub>2</sub",
-                "catalyst": "C<sub>2</sub>H<sub>2</sub>O<sub>2</sub>Y<sub>24</sub>Rh<sub>8</sub>Si<sub>24</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 4345,
-                "reaction": "C<sub>2</sub>H<sub>6</sub> -> C<sub>2</sub>H<sub>6</sub>",
-                "catalyst": "NO<sub>3</sub>W<sub>16</sub>Mo<sub>16</sub>Ta<sub>32</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 4972,
-                "reaction": "C<sub>2</sub> -> C<sub>2</sub>",
-                "catalyst": "HK<sub>32</sub>S<sub>32</sub>Hg<sub>16</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 5769,
-                "reaction": "C<sub>2</sub>H<sub>4</sub>O<sub>2</sub -> HO + C<sub>2</sub>H<sub>2</sub>O + ",
-                "catalyst": "C<sub>2</sub>S<sub>36</sub>Sn<sub>18</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 6544,
-                "reaction": "C<sub>2</sub>HO<sub>2</sub -> C<sub>2</sub>HO<sub>2</sub",
-                "catalyst": "C<sub>2</sub>H<sub>3</sub>OCa<sub>60</sub>Pt<sub>36</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": null,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 9119,
-                "reaction": "C<sub>2</sub>H<sub>4</sub> -> HO + C<sub>2</sub>H<sub>3</sub",
-                "catalyst": "S<sub>20</sub>Hg<sub>20</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            },
-            {
-                "id": 10568,
-                "reaction": "C<sub>2</sub>H<sub>4</sub> -> H + C<sub>2</sub>H<sub>3</sub>",
-                "catalyst": "S<sub>20</sub>Hg<sub>20</sub>",
-                "params": null,
-                "type": "ar",
-                "source": "OC20",
-                "cry_sys": null,
-                "spa_gro": 1,
-                "miller": null,
-                "prec": null,
-                "encut": 350,
-                "ismear": null,
-                "sigma": null,
-                "ispin": null,
-                "lhfcalc": null,
-                "hfscreen": null,
-                "algo": null,
-                "gga": "RP",
-                "ldipol": null,
-                "idipol": null,
-                "efield": null,
-                "ldau": null,
-                "ivdw": null
-            }
-        ]
-    }
+  "as_stru": {
+    "cell": [[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 15.0]],
+    "positions": [[5.0, 5.0, 5.0], [5.0, 5.0, 6.8]],
+    "atomic_numbers": [29, 8],
+    "number": 100
+  },
+  "model_type": "system"
 }
 ```
 
-> 401 Response
+## 读取结果
 
-```json
-{}
-```
+完整响应结构见文末的[返回字段](#返回字段)。
 
-#### 3.3 返回结果
+| 字段或状态 | 含义 |
+| --- | --- |
+| `code` | 业务状态码，`200` 表示成功 |
+| `data.infos` | 当前页的结果列表 |
+| `data.count` | 体系、分子、催化剂及反应检索中满足筛选条件的记录总数 |
+| HTTP `401` | 鉴权失败，请检查 `Authorization` 请求头中的密钥 |
 
-|状态码|状态码含义|说明|数据模型|
-|---|---|---|---|
-|200|[OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)|none|Inline|
-|401|[Unauthorized](https://tools.ietf.org/html/rfc7235#section-3.1)|none|Inline|
+## 字段参考
 
-#### 3.4 返回数据结构
+各接口均通过请求头 `Authorization`（字符串，必填）传入个人 API 密钥。以下请求字段均位于 JSON 请求体中。字段名前的对象名表示其所在层级，例如 `base.element`。
 
-状态码 **200**
+### 体系、分子与催化剂请求参数
 
-|名称|类型|必选|约束|中文名|说明|
-|---|---|---|---|---|---|
-|» code|integer|true|none||200|
-|» data|object|true|none||查询id值和table首页信息|
-|»» count|integer|true|none||满足查询条件信息数量|
-|»» infos|[object]|true|none||table首页信息|
-|»»» id|integer|true|none||ID|
-|»»» type|string|true|none||Type；（Abstract部分）|
-|»»» reaction|string|true|none||Reaction；Html字符串；（Abstract部分）|
-|»»» catalyst|string¦null|true|none||Catalyst; Html字符串；（Abstract部分）|
-|»»» source|string|true|none||Source；（Abstract部分）|
-|»»» h|number|true|none||none|
-|»»» ea|number|true|none||none|
-|»»» cry_sys|string¦null|true|none||Crystal System （Symmetry部分）|
-|»»» spa_gro|integer¦null|true|none||Space Group（Symmetry部分）|
-|»»» miller|string¦null|true|none||Miller Index （Symmetry部分）|
-|»»» prec|string¦null|true|none||以下均为Params部分，对应前端大写字段|
-|»»» encut|integer¦null|true|none||none|
-|»»» ismear|integer¦null|true|none||none|
-|»»» sigma|number¦null|true|none||none|
-|»»» lhfcalc|string¦null|true|none||none|
-|»»» hfscreen|integer¦null|true|none||none|
-|»»» algo|string¦null|true|none||none|
-|»»» gga|string¦null|true|none||none|
-|»»» ldipol|string¦null|true|none||none|
-|»»» idipol|integer¦null|true|none||none|
-|»»» efield|number¦null|true|none||none|
-|»»» ldau|string¦null|true|none||none|
-|»»» ivdw|integer¦null|true|none||none|
+| 字段 | 类型与含义 |
+| --- | --- |
+| `model_type` | 字符串，`system`、`molecule` 或 `catalyst` |
+| `page`、`size` | 整数，页码和每页条数，`size` 默认 15 |
+| `base.model` | 整数，Only 为 1，其余模式为 0，默认 0 |
+| `base.element` | 字符串数组，Only 或 At Least 模式的元素列表 |
+| `base.formula` | 对象，Formula 模式的元素计数，如 `{"C":2,"H":4}` |
+| `base.id` | 整数，ID 模式下查询的记录 ID |
+| `graph.atom_list` | 字符串数组，节点列表 |
+| `graph.atom_tag`、`graph.bond_list` | 整数数组，节点属性和边列表 |
+| `abstract.num_of_atoms` | 整数数组，按最小值、最大值填写原子数范围 |
+| `abstract.source` | 字符串，数据来源 |
+| `abstract.relax_type` | 弛豫类型，原说明列出 slab 和 bulk，原请求示例传入整数 `0` |
+| `symmetry.spa_gro`、`symmetry.cry_sys`、`symmetry.miller_index` | 空间群编号（整数）、晶系（字符串）、米勒指数（原参数表为字符串，原示例为数组） |
+| `topo.mol_mid`、`topo.cata_mid`、`topo.as_mid` | 整数，分子、催化剂和活性位点的拓扑 ID |
+
+元素、化学式和 ID 按所选模式填写。原参数表把 `symmetry` 下的三个字段和 `params` 下列明的字段标为可选。其余字段按对应模式及请求体结构参考上方示例。
+
+#### 计算参数 `params`
+
+| 类型 | 字段 |
+| --- | --- |
+| 字符串 | `prec`、`lhfcalc`、`algo`、`gga`、`ldipol`、`ldau`、`lsol`、`lreal` |
+| 整数 | `encut`、`nelect`、`ismear`、`idipol`、`ivdw` |
+| 数值 | `sigma`、`nupdown`、`hfscreen`、`efield` |
+| 原请求示例中的其他字段 | `ispin`、`ibrion`、`isif`、`isym`、`idvw`，示例均传入整数 `-1000` |
+
+### 反应请求参数
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `page`、`size` | 整数，页码和每页条数，`size` 默认 15 |
+| `is`、`ts`、`fs` | 对象数组，分别筛选初态、过渡态、终态，使用下表的状态字段 |
+| `cata.element`、`cata.model`、`cata.topo` | 催化剂元素列表（字符串数组）、元素匹配方式（字符串）、拓扑 ID（整数）。原请求示例以 `{}` 填写未指定的 `cata.topo` |
+| `abstract.reactant_num`、`abstract.product_num` | 整数数组，反应物与产物数量范围 |
+| `abstract.barrier`、`abstract.enthalpy` | 两元素数值数组，分别为能垒与反应焓的最小值和最大值，默认均为 `[-100,100]` |
+| `symmetry.cry_sys`、`symmetry.spa_gro`、`symmetry.miller_index` | 晶系（字符串）、空间群编号（整数）、米勒指数（字符串数组） |
+
+#### 状态字段 `is[]`、`ts[]`、`fs[]`
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `element` | 字符串数组，元素符号列表 |
+| `model` | 字符串，`at_least` 或 `only`，在元素列表非空时使用 |
+| `formula` | 对象，元素计数，如 `{"C":2,"H":4}` |
+| `stru` | 对象，结构图条件。可包含 `atom_list`（字符串数组）和 `bond_list`（数组的数组） |
+| `topo` | 整数，拓扑 ID |
+
+每个状态条件按所选模式使用元素、化学式、结构或拓扑 ID。
+
+#### 计算参数 `params`
+
+| 类型 | 字段 |
+| --- | --- |
+| 字符串 | `prec`、`lhfcalc`、`algo`、`gga`、`idipol`、`ldau` |
+| 整数 | `encut`、`ismear`、`sigma`、`ispin`、`ldipol`、`idvw` |
+| 数值 | `hfscreen`、`efield` |
+| 原请求示例中的其他字段 | `nelect`、`nupdown`、`ibrion`、`isif`、`isym`（示例值为 `-1000`），`lsol`、`lreal`（示例值为空字符串） |
+
+原文档用 `-1000` 表示反应计算参数中未指定的数值。两个接口的 `ivdw` 和 `idvw` 拼写在原参数表、请求示例和返回字段之间有出入，上表按各处原有写法列出。
+
+### 活性中心相似性请求参数
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `as_stru` | 对象，待查询的活性中心结构及检索数量参数 |
+| `as_stru.cell` | 3 × 3 数值数组，每行一个晶胞矢量 |
+| `as_stru.positions` | 数值数组的数组，每个原子对应一组三维坐标 |
+| `as_stru.atomic_numbers` | 整数数组，每个原子对应一个原子序数。长度和顺序须与 `positions` 一致 |
+| `as_stru.number` | 整数，检索数量参数，脚本示例为 `100` |
+| `model_type` | 字符串，脚本示例为 `system` |
+
+### 返回字段
+
+两个接口在 HTTP `200` 时返回 JSON 对象。顶层 `code` 为整数，业务成功时为 `200`。顶层 `data` 为对象，包含 `count`（整数，匹配总数）和 `infos`（对象数组，当前页记录）。HTTP `401` 表示鉴权失败。
+
+#### 体系、分子与催化剂 `data.infos[]`
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `id`、`num_of_atoms` | 整数，记录 ID、原子数 |
+| `formula`、`model_type`、`source` | 字符串，化学式、模块类型、来源 |
+| `cry_sys`、`spa_gro`、`miller` | 晶系（原返回表标为可空）、空间群（整数）、米勒指数（字符串） |
+| `as_mid`、`mol_mid`、`cata_mid` | 字符串或 `null`，活性位点、分子、催化剂的拓扑 ID |
+| `fr_energy`、`zero_energy`、`wo_entrp` | 数值或 `null`，分别为电子能、总能量和去除熵项后的能量 |
+| `prec`、`lhfcalc`、`algo`、`gga`、`ldipol`、`ldau`、`lsol`、`lreal` | 字符串或 `null`，计算参数 |
+| `encut`、`nelect`、`ismear`、`sigma`、`idipol`、`ibrion`、`isif`、`isym`、`ivdw` | 整数或 `null`，计算参数 |
+| `ispin`、`nupdown`、`hfscreen`、`efield` | 数值或 `null`，计算参数 |
+
+#### 反应 `data.infos[]`
+
+| 字段 | 类型与含义 |
+| --- | --- |
+| `id` | 整数，记录 ID |
+| `type`、`source` | 字符串，反应类型、来源 |
+| `reaction`、`catalyst` | 反应式和催化剂的 HTML 字符串，`catalyst` 可为 `null` |
+| `h`、`ea` | 数值，反应焓和活化能 |
+| `cry_sys`、`spa_gro`、`miller` | 晶系（字符串）、空间群（整数）、米勒指数（字符串），均可为 `null` |
+| `prec`、`lhfcalc`、`algo`、`gga`、`ldipol`、`ldau` | 字符串或 `null`，计算参数 |
+| `encut`、`ismear`、`hfscreen`、`idipol`、`ivdw` | 整数或 `null`，计算参数 |
+| `sigma`、`efield` | 数值或 `null`，计算参数 |
+
+#### 活性中心相似性 `data.infos[]`
+
+| 字段 | 含义 |
+| --- | --- |
+| `id` | 匹配记录的 ID |
+| `similarity` | 匹配记录与输入结构的相似度 |
+
+调用脚本在 `code` 为 `200` 时读取 `data.infos`。脚本未说明相似度的取值范围、结果排序或是否返回总数。
