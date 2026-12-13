@@ -4,18 +4,8 @@ import requests
 base_url = "https://hetcatax.com"
 
 
-def get_token():
-    user_name = '***'
-    password = '***'
-    login_url = f'{base_url}/api/signin/'
-    headers = {'Email': user_name, 'Password': password}
-    response = requests.post(login_url, headers=headers)
-    token = response.headers.get('Authorization')
-    return token
-
-
 def get_data():
-    token = get_token()
+    token = "token_str"
     headers = {'Authorization': token}
 
     payload = {
