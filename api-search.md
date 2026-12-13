@@ -106,7 +106,7 @@ data = response.json()["data"]
 
 ### 从 ASE Atoms 生成请求参数
 
-使用独立脚本 [active_center.py]([api-search(1).md](..%2F..%2Fxwechat_files%2Fwxid_ypofhjs5zzzj52_6e8e%2Fmsg%2Ffile%2F2026-12%2Fapi-search%281%29.md)./active_center.py) 预处理包含催化剂和吸附质的 ASE `Atoms` 对象。将吸附质原子的标签设为 `2`，并为周期结构保留正确的晶胞和周期边界设置。脚本按最小镜像距离选取距吸附质 3.5 Å 内的催化剂原子，再加入其一阶成键邻居和吸附质，生成相似性检索所需的结构。
+使用独立脚本 [active_center.py](https://github.com/liudean998/HetCataX/blob/master/tools/active_center.py) 预处理包含催化剂和吸附质的 ASE `Atoms` 对象。将吸附质原子的标签设为 `2`，并为周期结构保留正确的晶胞和周期边界设置。脚本按最小镜像距离选取距吸附质 3.5 Å 内的催化剂原子，再加入其一阶成键邻居和吸附质，生成相似性检索所需的结构。
 
 安装依赖：`pip install ase numpy scipy scikit-learn networkx`。将脚本放在调用代码所在目录。
 
